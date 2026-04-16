@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Resume analysis results — ATS score, skill breakdown, role recommendations, and actionable improvements.">
+    <title>Analysis Results — Resume Analyzer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📊</text></svg>">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+    <!-- Animated Background -->
+    <div class="bg-stars"></div>
+    <div class="bg-grid"></div>
+    <div id="particles"></div>
+
+    <div class="app-wrapper">
+
+        <!-- Navbar -->
+        <nav class="navbar" id="main-navbar">
+            <a href="/" class="nav-brand">
+                <div class="nav-logo">RA</div>
+                <span class="nav-title">Resume Analyzer</span>
+            </a>
+            <span class="nav-badge">✦ Results</span>
+        </nav>
+
+        <!-- Results Content -->
+        <div class="results-wrapper">
+
+            <!-- Header -->
+            <div class="results-header">
+                <div class="filename-badge">📎 {{ filename }}</div>
+                <h1>Analysis Complete</h1>
+                <p>Here's a detailed breakdown of your resume's performance</p>
+            </div>
+
+            <!-- Score Cards -->
+            <div class="score-cards">
+                <div class="score-card cyan">
+                    <div class="score-value" data-count="{{ ats_score }}">0</div>
+                    <div class="score-label">ATS Score</div>
+                </div>
+                <div class="score-card purple">
+                    <div class="score-value" data-count="{{ skills|length }}">0</div>
+                    <div class="score-label">Skills Found</div>
+                </div>
+                <div class="score-card green">
+                    <div class="score-value" data-count="{{ matched_count }}">0</div>
+                    <div class="score-label">Skills Matched</div>
+                </div>
+                <div class="score-card pink">
+                    <div class="score-value" data-count="{{ missing_count }}">0</div>
+                    <div class="score-label">Skills Missing</div>
+                </div>
+                <div class="score-card orange">
+                    <div class="score-value" data-count="{{ resume_strength.word_count }}">0</div>
+                    <div class="score-label">Word Count</div>
+                </div>
+            </div>
+
+            <!-- ATS Gauge Section -->
+            <div class="ats-gauge-section">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">📊</span> ATS Compatibility Score
+                    </div>
+                    <div class="ats-gauge-container">
+                        <!-- Gauge -->
+                        <div class="gauge" id="ats-gauge">
+                            <svg viewBox="0 0 200 200">
+                                <defs>
+                                    <linearGradient id="gaugeGradientHigh" x1="0%" y1="0%" x2="100%" y2="0%">
+                                        <stop offset="0%" stop-color="#00f0ff"/>
+                                        <stop offset="100%" stop-color="#00ff88"/>
+                                    </linearGradient>
+                                    <linearGradient id="gaugeGradientMed" x1="0%" y1="0%" x2="100%" y2="0%">
+                                        <stop offset="0%" stop-color="#ff8800"/>
+                                        <stop offset="100%" stop-color="#ffe600"/>
+                                    </linearGradient>
+                                    <linearGradient id="gaugeGradientLow" x1="0%" y1="0%" x2="100%" y2="0%">
+                                        <stop offset="0%" stop-color="#ff2d7b"/>
+                                        <stop offset="100%" stop-color="#ff8800"/>
+                                    </linearGradient>
+                                </defs>
+                                <circle class="gauge-bg" cx="100" cy="100" r="90"/>
+                                <circle class="gauge-fill {{ 'high' if ats_score >= 75 else ('medium' if ats_score >= 40 else 'low') }}"
+                                        cx="100" cy="100" r="90"
+                                        id="gauge-circle"
+                                        data-score="{{ ats_score }}"/>
+                            </svg>
+                            <div class="gauge-text">
+                                <div class="gauge-score {{ 'high' if ats_score >= 75 else ('medium' if ats_score >= 40 else 'low') }}" id="gauge-number">0%</div>
+                                <div class="gauge-label">{% if has_jd %}Semantic Match{% else %}Keyword ATS{% endif %}</div>
+                            </div>
+                        </div>
+
+                        <!-- Gauge Info -->
+                        <div class="gauge-info">
+                            <h3>
+                                {% if ats_score >= 75 %}
+                                    🎉 Excellent Match!
+                                {% elif ats_score >= 40 %}
+                                    ⚡ Getting There
+                                {% else %}
+                                    🔧 Needs Improvement
+                                {% endif %}
+                            </h3>
+                            <p>
+                                {% if has_jd %}
+                                    This is a <strong>Semantic AI Match</strong>. We used ML to compare the meaning of your resume to the job description you provided.
+                                {% else %}
+                                    This is a general Keyword Match. For a more accurate AI semantic score, try uploading it again with a specific Job Description!
+                                {% endif %}
+                                {% if ats_score >= 75 %}
+                                    Your resume is well-optimized and highly relevant.
+                                {% elif ats_score >= 40 %}
+                                    Your resume has some key alignments but could be improved.
+                                {% else %}
+                                    Your resume lacks alignment with the expected patterns.
+                                {% endif %}
+                            </p>
+
+                            <!-- Doughnut Chart -->
+                            <div style="width: 180px; height: 180px; margin: 20px auto 0;">
+                                <canvas id="matchChart"></canvas>
+                                <input type="hidden" id="data-matched" value="{{ matched_count|default(0) }}">
+                                <input type="hidden" id="data-missing" value="{{ missing_count|default(0) }}">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ML Entity Extraction -->
+            {% if extracted_entities.PERSON or extracted_entities.ORG %}
+            <div class="entity-section" style="animation: fadeInUp 0.6s ease 0.25s both;">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">🧠</span> AI Extracted Details
+                    </div>
+                    <div class="two-col-grid">
+                        {% if extracted_entities.PERSON %}
+                        <div>
+                            <div class="skill-category-title" style="color: var(--neon-cyan);">Names Detected</div>
+                            <div class="skills-grid">
+                                {% for name in extracted_entities.PERSON %}
+                                <span class="skill-tag" style="background: rgba(0, 240, 255, 0.1); border-color: rgba(0, 240, 255, 0.2); color: var(--neon-cyan);">👤 {{ name }}</span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                        
+                        {% if extracted_entities.ORG %}
+                        <div>
+                            <div class="skill-category-title" style="color: var(--neon-purple);">Organizations & Companies</div>
+                            <div class="skills-grid">
+                                {% for org in extracted_entities.ORG %}
+                                <span class="skill-tag" style="background: rgba(184, 77, 255, 0.1); border-color: rgba(184, 77, 255, 0.2); color: var(--neon-purple);">🏢 {{ org }}</span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Skills by Category -->
+            <div class="skills-section">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">🎯</span> Detected Skills
+                    </div>
+
+                    {% if categorized_skills %}
+                        {% for category, cat_skills in categorized_skills.items() %}
+                        <div class="skill-category">
+                            <div class="skill-category-title">{{ category }}</div>
+                            <div class="skills-grid">
+                                {% for skill in cat_skills %}
+                                <span class="skill-tag matched">✓ {{ skill }}</span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    {% elif skills %}
+                        <div class="skills-grid">
+                            {% for skill in skills %}
+                            <span class="skill-tag matched">✓ {{ skill }}</span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p style="color: var(--text-muted); font-style: italic;">No skills detected. Try uploading a more detailed resume.</p>
+                    {% endif %}
+
+                    {% if missing_skills %}
+                    <div class="skill-category" style="margin-top: 24px;">
+                        <div class="skill-category-title" style="color: var(--neon-pink);">⚠ Missing Required Skills</div>
+                        <div class="skills-grid">
+                            {% for skill in missing_skills %}
+                            <span class="skill-tag missing">✕ {{ skill }}</span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Role Predictions -->
+            <div class="roles-section">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">💼</span> Recommended Roles
+                    </div>
+
+                    {% if top_roles %}
+                        {% for r in top_roles %}
+                        <div class="role-card {{ 'primary' if loop.first else '' }}">
+                            <div class="role-rank">{{ loop.index }}</div>
+                            <div class="role-info">
+                                <div class="role-name">{{ r.role }}</div>
+                                <div class="role-keywords">Matched: {{ r.matched_keywords | join(', ') }}</div>
+                            </div>
+                            <div class="progress-bar-container">
+                                <div class="progress-bar-fill {{ 'high' if r.confidence >= 60 else ('medium' if r.confidence >= 30 else 'low') }}"
+                                     style="width: 0%;" data-width="{{ r.confidence }}%"></div>
+                            </div>
+                            <div class="role-confidence {{ 'high' if r.confidence >= 60 else ('medium' if r.confidence >= 30 else 'low') }}">
+                                {{ r.confidence }}%
+                            </div>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div class="role-card primary">
+                            <div class="role-rank">1</div>
+                            <div class="role-info">
+                                <div class="role-name">{{ role }}</div>
+                                <div class="role-keywords">Based on detected skills</div>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Contact Info Check -->
+            <div class="contact-section">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">📬</span> Contact Information Check
+                    </div>
+                    <div class="contact-badges">
+                        <span class="contact-badge {{ 'found' if contact_info.has_email else 'missing' }}">
+                            {{ '✓' if contact_info.has_email else '✕' }} Email
+                        </span>
+                        <span class="contact-badge {{ 'found' if contact_info.has_phone else 'missing' }}">
+                            {{ '✓' if contact_info.has_phone else '✕' }} Phone
+                        </span>
+                        <span class="contact-badge {{ 'found' if contact_info.has_linkedin else 'missing' }}">
+                            {{ '✓' if contact_info.has_linkedin else '✕' }} LinkedIn
+                        </span>
+                        <span class="contact-badge {{ 'found' if contact_info.has_github else 'missing' }}">
+                            {{ '✓' if contact_info.has_github else '✕' }} GitHub
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Strengths & Weaknesses -->
+            <div class="strength-section">
+                <div class="section-card">
+                    <div class="section-title">
+                        <span class="icon">📝</span> Resume Feedback — {{ resume_strength.score }}% Strength
+                    </div>
+                    <div class="two-col-grid">
+                        <div>
+                            <h4 style="color: var(--neon-green); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px;">
+                                ✅ Strengths
+                            </h4>
+                            <ul class="checklist">
+                                {% for s in resume_strength.strengths %}
+                                <li>
+                                    <span class="check-icon pass">✓</span>
+                                    {{ s }}
+                                </li>
+                                {% endfor %}
+                                {% if not resume_strength.strengths %}
+                                <li style="color: var(--text-muted); font-style: italic;">No strong points detected yet.</li>
+                                {% endif %}
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 style="color: var(--neon-pink); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px;">
+                                🔧 Improvements
+                            </h4>
+                            <ul class="checklist">
+                                {% for w in resume_strength.weaknesses %}
+                                <li>
+                                    <span class="check-icon fail">✕</span>
+                                    {{ w }}
+                                </li>
+                                {% endfor %}
+                                {% if not resume_strength.weaknesses %}
+                                <li style="color: var(--neon-green);">No weaknesses found — great job!</li>
+                                {% endif %}
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Back Button -->
+            <div style="text-align: center;">
+                <a href="/" class="back-btn">🔄 Analyze Another Resume</a>
+            </div>
+
+        </div>
+
+        <!-- Footer -->
+        <footer class="footer">
+            Built with ❤️ using Flask & AI — <a href="/">Resume&nbsp;Analyzer</a>
+        </footer>
+
+    </div>
+
+    <script>
+        // ===== PARTICLES =====
+        (function createParticles() {
+            const container = document.getElementById('particles');
+            const colors = ['#00f0ff', '#b84dff', '#ff2d7b', '#00ff88'];
+            for (let i = 0; i < 25; i++) {
+                const p = document.createElement('div');
+                p.className = 'particle';
+                const size = Math.random() * 3 + 1;
+                p.style.cssText = `
+                    width: ${size}px;
+                    height: ${size}px;
+                    left: ${Math.random() * 100}%;
+                    background: ${colors[Math.floor(Math.random() * colors.length)]};
+                    animation-duration: ${Math.random() * 20 + 15}s;
+                    animation-delay: ${Math.random() * 20}s;
+                    opacity: ${Math.random() * 0.5 + 0.1};
+                `;
+                container.appendChild(p);
+            }
+        })();
+
+        // ===== COUNTER ANIMATION =====
+        document.querySelectorAll('[data-count]').forEach(el => {
+            const target = parseInt(el.dataset.count);
+            const duration = 1500;
+            const start = performance.now();
+
+            function animate(now) {
+                const progress = Math.min((now - start) / duration, 1);
+                const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
+                const current = Math.floor(eased * target);
+                el.textContent = current;
+                if (progress < 1) requestAnimationFrame(animate);
+                else el.textContent = target;
+            }
+            requestAnimationFrame(animate);
+        });
+
+        // ===== GAUGE ANIMATION =====
+        setTimeout(() => {
+            const circle = document.getElementById('gauge-circle');
+            const gaugeNumber = document.getElementById('gauge-number');
+            if (circle) {
+                const score = parseInt(circle.dataset.score);
+                const circumference = 2 * Math.PI * 90;
+                const offset = circumference - (score / 100) * circumference;
+                circle.style.strokeDashoffset = offset;
+
+                // Animate number
+                const duration = 1500;
+                const start = performance.now();
+                function animateGauge(now) {
+                    const progress = Math.min((now - start) / duration, 1);
+                    const eased = 1 - Math.pow(1 - progress, 3);
+                    gaugeNumber.textContent = Math.floor(eased * score) + '%';
+                    if (progress < 1) requestAnimationFrame(animateGauge);
+                    else gaugeNumber.textContent = score + '%';
+                }
+                requestAnimationFrame(animateGauge);
+            }
+        }, 300);
+
+        // ===== PROGRESS BAR ANIMATION =====
+        setTimeout(() => {
+            document.querySelectorAll('.progress-bar-fill').forEach(bar => {
+                bar.style.width = bar.dataset.width;
+            });
+        }, 600);
+
+        // ===== DOUGHNUT CHART =====
+        var matchedCount = parseInt(document.getElementById('data-matched').value);
+        var missingCount = parseInt(document.getElementById('data-missing').value);
+        var matchCtx = document.getElementById('matchChart');
+        if (matchCtx) {
+            new Chart(matchCtx.getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['Matched', 'Missing'],
+                    datasets: [{
+                        data: [matchedCount, missingCount],
+                        backgroundColor: [
+                            'rgba(0, 255, 136, 0.8)',
+                            'rgba(255, 45, 123, 0.6)'
+                        ],
+                        borderColor: [
+                            'rgba(0, 255, 136, 1)',
+                            'rgba(255, 45, 123, 1)'
+                        ],
+                        borderWidth: 2,
+                        hoverOffset: 8,
+                        spacing: 3,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    cutout: '65%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                color: '#8888aa',
+                                padding: 16,
+                                font: { family: 'Inter', size: 12, weight: '600' },
+                                usePointStyle: true,
+                                pointStyleWidth: 10
+                            }
+                        }
+                    },
+                    animation: {
+                        animateRotate: true,
+                        duration: 1200,
+                        easing: 'easeOutQuart'
+                    }
+                }
+            });
+        }
+    </script>
+
+</body>
+</html>
